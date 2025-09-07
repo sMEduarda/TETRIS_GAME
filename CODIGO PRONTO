@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Tetris Mobile + Desktop</title>
+<style>
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #c7a6ff;
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+  color: #111;
+}
+.wrap {
+  width: 100%;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20px;
+  gap: 20px;
+}
+canvas#tetris {
+  display: block;
+  background: #fff;
+  border-radius: 12px;
+  border: 2px solid #111827;
+}
+.hud { display: grid; gap: 12px; width: 100%; }
+.stat {
+  background: #f7f2ff;
+  border: 1px solid #bca8e6;
+  border-radius: 12px;
+  padding: 12px;
+  text-align: center;
+}
+.stat h3 {
+  margin: 0 0 8px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #5c3d99;
+  letter-spacing: 0.5px;
+}
+.stat .value { font-size: 28px; font-weight: 800; }
+.controls { display: grid; gap: 10px; width: 100%; }
+.row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.row.two { grid-template-columns: repeat(2, 1fr); }
+button {
+  appearance: none;
+  border: 1px solid #bca8e6;
+  background: linear-gradient(180deg, #d4bfff, #c7a6ff);
+  padding: 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+button img { width: 30px; height: 30px; }
+button:hover { border-color: #9b87d5; }
+button:active { transform: translateY(1px); }
+@media (max-width: 600px) {
+  canvas#tetris { width: 90vw; height: calc(90vw * 1.2); max-width: 360px; max-height: 432px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <canvas id="tetris" width="300" height="360"></canvas>
+  <div class="controls">
+    <div class="row">
+      <button id="left"><img src="SETA_ESQUERDA.png" alt="Esquerda"></button>
+      <button id="rotate"><img src="GIRAR_PECA.png" alt="Girar"></button>
+      <button id="right"><img src="SETA_DIREITA.png" alt="Direita"></button>
+    </div>
+    <div class="row two">
+      <button id="down"><img src="SETA_BAIXO.png" alt="Baixo"></button>
+      <button id="pause"><img src="PAUSAR.png" alt="Pausar"></button>
+    </div>
+  </div>
+  <div class="hud">
+    <div class="stat"><h3>TEMPO</h3><div id="time" class="value">00:00</div></div>
+    <div class="stat"><h3>NÍVEL</h3><div id="level" class="value">1</div></div>
+    <div class="stat"><h3>RECORDE</h3><div id="record" class="value">0</div></div>
+    <div class="stat"><h3>PONTOS</h3><div id="score" class="value">0</div></div>
+  </div>
+</div>
+<audio id="sound-fundo" src="fundo.mp3" loop></audio>
+<audio id="sound-gameover" src="gameover.mp3"></audio>
+<audio id="sound-nivel" src="nivel.mp3"></audio>
+<script>
+const canvas = document.getElementById("tetris");
+const ctx = canvas.getContext("2d");
+const scoreElement = document.getElementById("score");
+const recordElement = document.getElementById("record");
+const levelElement = document.getElementById("level");
+const timeElement = document.getElementById("time");
+const soundFundo = document.getElementById("sound-fundo");
+const soundGameOver = document.getElementById("sound-gameover");
+const soundNivel = document.getElementById("sound-nivel");
+const ROW = 12;
+const COL = 10;
+const SQ = 30;
+canvas.width = COL * SQ;
+canvas.height = ROW * SQ;
+const VACANT = "WHITE";
+function drawSquare(x, y, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x * SQ, y * SQ, SQ, SQ);
+  ctx.strokeStyle = "BLACK";
+  ctx.strokeRect(x * SQ, y * SQ, SQ, SQ);
+}
+let board = Array.from({length: ROW}, () => Array(COL).fill(VACANT));
+function drawBoard() {
+  for (let r = 0; r < ROW; r++) {
+    for (let c = 0; c < COL; c++) {
+      drawSquare(c, r, board[r][c]);
+    }
+  }
+}
+drawBoard();
+const PIECES = [
+  [[[1,1,1],[0,1,0],[0,0,0]], "yellow"],
+  [[[0,1,1],[1,1,0],[0,0,0]], "green"],
+  [[[1,1,0],[0,1,1],[0,0,0]], "red"],
+  [[[1,1],[1,1]], "blue"],
+  [[[1,1,1,1]], "cyan"]
+];
+function randomPiece() { return new Piece(...PIECES[Math.floor(Math.random()*PIECES.length)]); }
+function Piece(tetromino, color) {
+  this.tetromino = tetromino;
+  this.color = color;
+  this.x = 3;
+  this.y = -2;
+}
+Piece.prototype.fill = function(color) {
+  this.tetromino.forEach((row, r) => row.forEach((val, c) => { if(val) drawSquare(this.x + c, this.y + r, color); }));
+};
+Piece.prototype.draw = function() { this.fill(this.color); };
+Piece.prototype.unDraw = function() { this.fill(VACANT); };
+Piece.prototype.collision = function(x, y, piece) {
+  for (let r = 0; r < piece.length; r++) {
+    for (let c = 0; c < piece[r].length; c++) {
+      if (!piece[r][c]) continue;
+      let newX = this.x + c + x;
+      let newY = this.y + r + y;
+      if (newX < 0 || newX >= COL || newY >= ROW) return true;
+      if (newY < 0) continue;
+      if (board[newY][newX] != VACANT) return true;
+    }
+  }
+  return false;
+};
+Piece.prototype.lock = function() {
+  for (let r = 0; r < this.tetromino.length; r++) {
+    for (let c = 0; c < this.tetromino[r].length; c++) {
+      if (!this.tetromino[r][c]) continue;
+      if (this.y + r < 0) { gameOver(); return; }
+      board[this.y + r][this.x + c] = this.color;
+    }
+  }
+  let linesCleared = 0;
+  for (let r = ROW - 1; r >= 0; r--) {
+    if (board[r].every(cell => cell != VACANT)) {
+      board.splice(r, 1);
+      board.unshift(Array(COL).fill(VACANT));
+      linesCleared++;
+    }
+  }
+  if (linesCleared > 0) {
+    score += linesCleared >= 3 ? linesCleared * 30 : linesCleared * 10;
+    if (score > record) record = score;
+    scoreElement.innerText = score;
+    recordElement.innerText = record;
+  }
+  drawBoard();
+};
+Piece.prototype.moveDown = function() {
+  if (!this.collision(0,1,this.tetromino)) { this.unDraw(); this.y++; this.draw(); }
+  else { this.lock(); p = randomPiece(); p.draw(); }
+};
+Piece.prototype.moveRight = function() { if(!this.collision(1,0,this.tetromino)) { this.unDraw(); this.x++; this.draw(); } };
+Piece.prototype.moveLeft = function() { if(!this.collision(-1,0,this.tetromino)) { this.unDraw(); this.x--; this.draw(); } };
+Piece.prototype.rotate = function() {
+  let rotated = this.tetromino[0].map((_,i)=> this.tetromino.map(row=>row[i]).reverse());
+  if(!this.collision(0,0,rotated)) { this.unDraw(); this.tetromino = rotated; this.draw(); }
+};
+let score = 0, record = 0, level = 1, seconds = 0, isPaused = false;
+let dropStart = Date.now(), dropInterval = 1000;
+let p = randomPiece(); p.draw();
+document.getElementById("left").addEventListener("click",()=>p.moveLeft());
+document.getElementById("right").addEventListener("click",()=>p.moveRight());
+document.getElementById("down").addEventListener("click",()=>p.moveDown());
+document.getElementById("rotate").addEventListener("click",()=>p.rotate());
+document.getElementById("pause").addEventListener("click",()=>isPaused = !isPaused);
+function drop() {
+  let now = Date.now();
+  let delta = now - dropStart;
+  if(delta > dropInterval && !isPaused) { p.moveDown(); dropStart = Date.now(); }
+  requestAnimationFrame(drop);
+}
+drop();
+setInterval(()=>{
+  if(!isPaused){
+    seconds++;
+    let min = String(Math.floor(seconds/60)).padStart(2,'0');
+    let sec = String(seconds%60).padStart(2,'0');
+    timeElement.innerText = `${min}:${sec}`;
+    if(seconds%30===0){ level++; levelElement.innerText=level; dropInterval=Math.max(200,dropInterval-100); soundNivel.play(); }
+  }
+},1000);
+function gameOver(){
+  isPaused = true;
+  soundFundo.pause();
+  soundGameOver.play();
+  alert("Game Over!");
+  document.location.reload();
+}
+window.addEventListener("click",()=>{
+  if(soundFundo.paused){ soundFundo.volume=0.3; soundFundo.play(); }
+},{once:true});
+</script>
+</body>
+</html>
